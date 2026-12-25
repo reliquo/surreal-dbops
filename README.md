@@ -69,7 +69,7 @@ metadata:
   namespace: default
 spec:
   connectionString:
-    value: http://surrealdb.default.svc.cluster.local:8000
+    value: ws://surrealdb.default.svc.cluster.local:8000
   username:
     value: root
   password:
