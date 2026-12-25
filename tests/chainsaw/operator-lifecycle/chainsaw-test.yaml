@@ -323,3 +323,107 @@ spec:
                   echo "field 'name' should not exist on project-db-2 after generation 2 rollout"
                   exit 1
                 fi
+    # A rotated password Secret is synced without waiting for the periodic requeue.
+    - try:
+        - apply:
+            resource:
+              apiVersion: v1
+              kind: Secret
+              metadata:
+                name: rotation-credentials
+                namespace: test-ns-dbops
+              type: Opaque
+              stringData:
+                password: first-password
+        - apply:
+            resource:
+              apiVersion: surreal-dbops.reliquo.io/v1alpha1
+              kind: Namespace
+              metadata:
+                name: rotation
+                namespace: test-ns-dbops
+              spec:
+                instanceRef:
+                  name: main-cluster
+                userCredentials:
+                  - username:
+                      value: rotation_admin
+                    password:
+                      valueFrom:
+                        secretKeyRef:
+                          name: rotation-credentials
+                          key: password
+        - command:
+            entrypoint: kubectl
+            args:
+              - run
+              - signin-before-rotation
+              - -n
+              - test-ns-dbops
+              - --restart=Never
+              - --image=curlimages/curl:8.8.0
+              - --command
+              - --
+              - sh
+              - -cu
+              - |
+                # Well under the operator's 300s periodic requeue.
+                for _ in $(seq 1 30); do
+                  curl -fsS -H 'Accept: application/json' \
+                    --data '{"ns":"rotation","user":"rotation_admin","pass":"first-password"}' \
+                    http://surrealdb.reliquo-system.svc.cluster.local:8000/signin && exit 0
+                  sleep 1
+                done
+                exit 1
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: signin-before-rotation
+                namespace: test-ns-dbops
+              status:
+                phase: Succeeded
+        - apply:
+            resource:
+              apiVersion: v1
+              kind: Secret
+              metadata:
+                name: rotation-credentials
+                namespace: test-ns-dbops
+              type: Opaque
+              stringData:
+                password: second-password
+        - command:
+            entrypoint: kubectl
+            args:
+              - run
+              - signin-after-rotation
+              - -n
+              - test-ns-dbops
+              - --restart=Never
+              - --image=curlimages/curl:8.8.0
+              - --command
+              - --
+              - sh
+              - -cu
+              - |
+                # Well under the operator's 300s periodic requeue.
+                for _ in $(seq 1 30); do
+                  curl -fsS -H 'Accept: application/json' \
+                    --data '{"ns":"rotation","user":"rotation_admin","pass":"second-password"}' \
+                    http://surrealdb.reliquo-system.svc.cluster.local:8000/signin && exit 0
+                  sleep 1
+                done
+                exit 1
+        - assert:
+            timeout: 60s
+            resource:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: signin-after-rotation
+                namespace: test-ns-dbops
+              status:
+                phase: Succeeded

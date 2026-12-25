@@ -1,5 +1,7 @@
+use k8s_openapi::api::core::v1::Secret;
 use kube::api::{Patch, PatchParams};
 use kube::runtime::controller::Action;
+use kube::runtime::reflector::ObjectRef;
 use kube::{Api, Client, Resource, ResourceExt};
 use serde_json::json;
 use std::sync::Arc;
@@ -10,6 +12,30 @@ use crate::controller::utils::{resolve_namespace, resolve_value};
 use crate::controller::{Context, Error, Result};
 use crate::crd::{Instance, Namespace, NamespaceStatus};
 use crate::surreal::connect_instance;
+
+/// Returns the Namespaces whose user credentials reference `secret`.
+///
+/// Used to reconcile as soon as a credential is rotated. Consumers of the Secret pick up
+/// the new password immediately, so waiting for the periodic requeue locks them out.
+pub fn namespaces_for_secret(
+    secret: &Secret,
+    namespaces: &[Arc<Namespace>],
+) -> Vec<ObjectRef<Namespace>> {
+    namespaces
+        .iter()
+        .filter(|ns| ns.namespace() == secret.namespace())
+        .filter(|ns| {
+            ns.spec
+                .user_credentials
+                .iter()
+                .flatten()
+                .flat_map(|cred| [&cred.username, &cred.password])
+                .filter_map(|source| source.value_from.as_ref()?.secret_key_ref.as_ref())
+                .any(|secret_ref| secret_ref.name == secret.name_any())
+        })
+        .map(|ns| ObjectRef::from_obj(ns.as_ref()))
+        .collect()
+}
 
 /// Reconciles a Namespace resource.
 pub async fn reconcile(ns: Arc<Namespace>, ctx: Arc<Context>) -> Result<Action> {
@@ -286,4 +312,58 @@ async fn update_status(
     .map_err(Error::KubeError)?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn namespace(name: &str, k8s_namespace: &str, secret_name: &str) -> Arc<Namespace> {
+        let mut ns: Namespace = serde_json::from_value(json!({
+            "apiVersion": "surreal-dbops.reliquo.io/v1alpha1",
+            "kind": "Namespace",
+            "metadata": { "name": name, "namespace": k8s_namespace },
+            "spec": {
+                "instanceRef": { "name": "main" },
+                "userCredentials": [{
+                    "username": { "value": "admin" },
+                    "password": {
+                        "valueFrom": { "secretKeyRef": { "name": secret_name, "key": "password" } }
+                    }
+                }]
+            }
+        }))
+        .unwrap();
+        if secret_name.is_empty() {
+            ns.spec.user_credentials = None;
+        }
+        Arc::new(ns)
+    }
+
+    fn secret(name: &str, k8s_namespace: &str) -> Secret {
+        serde_json::from_value(json!({
+            "metadata": { "name": name, "namespace": k8s_namespace }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn maps_a_secret_to_only_the_namespaces_that_reference_it() {
+        let namespaces = [
+            namespace("match", "prod", "creds"),
+            namespace("other-secret", "prod", "other"),
+            namespace("other-k8s-namespace", "dev", "creds"),
+            namespace("no-credentials", "prod", ""),
+        ];
+
+        let refs = namespaces_for_secret(&secret("creds", "prod"), &namespaces);
+
+        assert_eq!(refs, [ObjectRef::new("match").within("prod")]);
+    }
+
+    #[test]
+    fn ignores_unreferenced_secrets() {
+        let namespaces = [namespace("ns", "prod", "creds")];
+        assert!(namespaces_for_secret(&secret("unrelated", "prod"), &namespaces).is_empty());
+    }
 }
