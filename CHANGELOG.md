@@ -1,3 +1,10 @@
+## [1.2.2](https://github.com/reliquo/surreal-dbops/compare/v1.2.1...v1.2.2) (2026-12-25)
+
+
+### Other Changes
+
+* connect to SurrealDB over WebSocket to avoid leaking sessions ([9d52090](https://github.com/reliquo/surreal-dbops/commit/9d52090b06009e0a50e738ce747ff7a613f85b08))
+
 ## [1.2.1](https://github.com/reliquo/surreal-dbops/compare/v1.2.0...v1.2.1) (2026-06-16)
 
 

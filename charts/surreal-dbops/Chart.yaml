@@ -2,8 +2,8 @@ apiVersion: v2
 name: surreal-dbops
 description: A Helm chart for the SurrealDB GitOps Operator (surreal-dbops)
 type: application
-version: 1.2.1
-appVersion: "1.2.1"
+version: 1.2.2
+appVersion: "1.2.2"
 maintainers:
   - name: rintaun
     email: rintaun@gmail.com
