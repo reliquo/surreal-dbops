@@ -1,3 +1,10 @@
+## [1.2.3](https://github.com/reliquo/surreal-dbops/compare/v1.2.2...v1.2.3) (2026-12-25)
+
+
+### Other Changes
+
+* sync rotated credentials as soon as their Secret changes ([49adb46](https://github.com/reliquo/surreal-dbops/commit/49adb465ba4007d07f671eafd5d92124ce0e0120))
+
 ## [1.2.2](https://github.com/reliquo/surreal-dbops/compare/v1.2.1...v1.2.2) (2026-12-25)
 
 
