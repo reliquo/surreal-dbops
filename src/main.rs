@@ -1,4 +1,5 @@
 use futures::StreamExt;
+use k8s_openapi::api::core::v1::Secret;
 use kube::runtime::Controller;
 use kube::{Api, Client};
 use std::net::SocketAddr;
@@ -47,6 +48,7 @@ async fn main() -> anyhow::Result<()> {
     // 3. Initialize APIs
     let instances: Api<Instance> = Api::all(client.clone());
     let namespaces: Api<Namespace> = Api::all(client.clone());
+    let secrets: Api<Secret> = Api::all(client.clone());
     let databases: Api<Database> = Api::all(client.clone());
     let schemas: Api<Schema> = Api::all(client.clone());
     let rollouts: Api<Rollout> = Api::all(client.clone());
@@ -94,7 +96,14 @@ async fn main() -> anyhow::Result<()> {
         let context = context.clone();
         async move {
             info!("Starting Namespace controller...");
-            Controller::new(namespaces, kube::runtime::watcher::Config::default())
+            let controller = Controller::new(namespaces, kube::runtime::watcher::Config::default());
+            let store = controller.store();
+            controller
+                .watches(
+                    secrets,
+                    kube::runtime::watcher::Config::default(),
+                    move |secret| namespace::namespaces_for_secret(&secret, &store.state()),
+                )
                 .run(namespace::reconcile, namespace::error_policy, context)
                 .for_each(|res| async move {
                     if let Err(e) = res {
